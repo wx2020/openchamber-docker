@@ -144,6 +144,46 @@ jobs:
                   echo "bundled toolchain:" && cat /home/openchamber/.toolchain-versions && \
                   echo "bundled KooCLI: hcloud $(cat /home/openchamber/.hcloud-version)"'
 
+      # All checks above bypass ENTRYPOINT with --entrypoint sh, so a broken
+      # startup command inside the entrypoint script can never be observed.
+      # Start the image for real and require /health to answer.
+      - name: Smoke test real startup
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="openchamber-ci:${{ steps.version.outputs.version }}"
+          name="oc-smoke-$$"
+          port=3999
+          cleanup() { docker rm -f "${name}" >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          docker run -d --name "${name}" --platform linux/amd64 \
+            -p "127.0.0.1:${port}:3000" \
+            -e OPENCHAMBER_UI_PASSWORD=smoketest \
+            "${image}"
+          healthy=0
+          for _ in $(seq 1 45); do
+            state="$(docker inspect -f '{{.State.Status}}' "${name}" 2>/dev/null || true)"
+            if [ "${state}" = "exited" ] || [ "${state}" = "dead" ]; then
+              echo "container exited before becoming healthy" >&2
+              docker logs --tail 100 "${name}" >&2 || true
+              exit 1
+            fi
+            if curl -fsS --max-time 3 "http://127.0.0.1:${port}/health" >/dev/null 2>&1; then
+              healthy=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "${healthy}" -ne 1 ]; then
+            echo "container did not become healthy within 90s" >&2
+            docker logs --tail 100 "${name}" >&2 || true
+            exit 1
+          fi
+          echo "container healthy:"
+          curl -fsS "http://127.0.0.1:${port}/health"
+          echo
+          docker logs --tail 30 "${name}"
+
       # The image reports what it actually installed; compare it with the
       # resolved values so a silently ignored build arg cannot slip through.
       - name: Verify bundled versions match the resolution
