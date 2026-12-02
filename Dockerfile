@@ -313,6 +313,11 @@ RUN userdel bun \
     && useradd -u 1000 -g 1000 -m -s /bin/bash openchamber \
     && chown -R openchamber:openchamber /home/openchamber
 
+# The flutter tool runs git inside /opt/flutter even for `flutter --version`;
+# mark it safe system-wide so the image smoke test works for the runtime user
+# (the flutter stage's --global config lands in root's home, not here).
+RUN git config --system --add safe.directory /opt/flutter
+
 USER openchamber
 
 # Run the setup as the unprivileged user, like the upstream image does: creating
