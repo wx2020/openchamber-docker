@@ -94,7 +94,7 @@ data/ workspaces/          # 运行时宿主机挂载点（不入 Git）
 - 失败 run 的日志 zip 需认证：`curl -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/<o>/<r>/actions/runs/<id>/logs` → python `zipfile` 解（容器无 unzip）。
 - 本机 `actionlint`：`/tmp/opencode/alint/actionlint`（`-shellcheck=` 只做 workflow 校验，避免内联脚本风格问题误伤）。
 - **只有 `.github/workflows/*` 必须两分支逐字节一致**（`GITHUB_TOKEN` 推不动 workflow 文件的任何变动）；其它文件**允许**不同。典型例子：`main` 的 `VERSION` 停在 `1.20.0`、其 `Dockerfile` 是 1.x 基线（CI 就是拿 main 的 VERSION 去构建镜像做烟测），而 `official-stable` 的 `Dockerfile` 才带 2.x 所需的 `packages/sdk` 构建与运行时资产。**别把 official-stable 的 Dockerfile 搬到 main**：CI 会用 1.20.0 构建它，`packages/sdk` 在 v1.20.0 里不存在，build 阶段直接崩（2026-10-17 PR #17 首轮 CI 即因此变红，已回退）。
-- **升级镜像前必须保留的持久化卷**（compose 映射）：`.config/openchamber`、`.config/opencode`、`.local/state|share/opencode`（`opencode.db` + `auth.json`）、`.ssh`、`.config/gh`、`.config/tea`、`.gitconfig`（文件 bind，宿主源须先 `touch`）、`workspaces`。卷源**不得嵌套**在另一卷源目录树内，否则同一份数据被双挂载（清空父目录会连带删掉子卷）。
+- **升级镜像前必须保留的持久化卷**（compose 映射）：`.config/openchamber`、`.config/opencode`、`.local/state|share/opencode`（`opencode.db` + `auth.json`）、`.ssh`、`.config/gh`、`.config/tea`、`.gitconfig`（文件 bind，宿主源须先 `touch`）、`workspaces`。卷源**不得嵌套**在另一卷源目录树内，否则同一份数据被双挂载（清空父目录会连带删掉子卷）。**线上实际（2026-12-02）**：宿主 `/root/docker-compose/stacks/openchamber/compose.yaml` 共 **14 项**（上述 8 类 + `/tmp/opencode` + `/root/.ssh` + 新增 `~/.config/aws`、`~/.pub-cache`、`~/.gradle`），ENV 增 `AWS_CONFIG_FILE` / `AWS_SHARED_CREDENTIALS_FILE` / `GRADLE_USER_HOME`；新目录 `chown 1000:1000` 后可写。**改线上 compose 必须增量保留现有项，不能拿仓库模板覆盖**（模板只有 9 项）。`docker compose -p openchamber up -d` 重建约 30s 断连、会话数据不丢；重建会清掉容器层手装工具（本次重演 `rea`/`jadx`/`aws`/`actionlint` 全丢），故必须靠 v2.8.2+ 镜像提供。
 
 ## OpenCode 运行时与 AI 基础设施（2026-10-25 自全局记忆迁入）
 
