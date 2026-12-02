@@ -53,7 +53,7 @@ RUN bun run build:web \
 # Python 3.13.x, Go 1.27.x, Gradle 8.x, current rust stable, latest gh/tea) and
 # CI passes the result as build args. Raise a baseline here to move families.
 # Android SDK is the exception: platform/build-tools changes are cross-family and
-# stay a reviewed edit, currently Android 15 / API 35 for both.
+# stay a reviewed edit, currently Android 16 / API 36 for both.
 FROM debian:bookworm-slim AS runtimes
 ARG NODE_VERSION=24.22.3
 ARG PYTHON_VERSION=3.13.18
@@ -63,8 +63,8 @@ ARG JAVA_VERSION=17
 ARG GH_VERSION=2.104.0
 ARG TEA_VERSION=0.16.0
 ARG ANDROID_CMDLINE_VERSION=15859902
-ARG ANDROID_BUILD_TOOLS_VERSION=35.0.0
-ARG ANDROID_PLATFORM_VERSION=35
+ARG ANDROID_BUILD_TOOLS_VERSION=36.0.0
+ARG ANDROID_PLATFORM_VERSION=36
 ARG GRADLE_VERSION=8.14.7
 
 WORKDIR /opt
@@ -187,8 +187,8 @@ ARG GRADLE_VERSION=8.14.7
 ARG GH_VERSION=2.104.0
 ARG TEA_VERSION=0.16.0
 ARG ANDROID_CMDLINE_VERSION=15859902
-ARG ANDROID_BUILD_TOOLS_VERSION=35.0.0
-ARG ANDROID_PLATFORM_VERSION=35
+ARG ANDROID_BUILD_TOOLS_VERSION=36.0.0
+ARG ANDROID_PLATFORM_VERSION=36
 # Reverse-engineering / auxiliary tooling. Pinned here (like the Android SDK
 # versions) rather than auto-resolved: these are reviewed cross-version bumps,
 # and the jadx MCP JAR is content-verified against the publisher's checksum.

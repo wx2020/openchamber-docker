@@ -222,7 +222,7 @@ def main() -> int:
             warnings.append(f"{name}: kept the Dockerfile default {defaults[name]} ({label}: {error})")
 
     # Android SDK versions are deliberately not resolved: platform/build-tools
-    # upgrades are cross-family steps (API 35 -> 36 changes the compile target)
+    # upgrades are cross-family steps (e.g. API 35 -> 36 changes the compile target)
     # and stay a reviewed Dockerfile change.
     for name in ("ANDROID_CMDLINE_VERSION", "ANDROID_BUILD_TOOLS_VERSION", "ANDROID_PLATFORM_VERSION"):
         resolved[name] = defaults[name]

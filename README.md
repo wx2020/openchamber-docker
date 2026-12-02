@@ -100,7 +100,7 @@ OPENCHAMBER_IMAGE=ghcr.io/wx2020/openchamber-docker:2.7.0
 
 镜像捆绑的 OpenCode CLI 版本由构建时解析决定：取 npm 上所选包的 `latest` 标签（OpenChamber 2.x 用 `@opencode/cli`，1.x 用 `opencode-ai`），OpenChamber 2.x 要求 OpenCode 2.0.20 及以上、主版本必须为 2，不满足时构建直接失败；npm 不可用时才会回退到上游 Dockerfile 的 pin。每次发布会在 Release notes 中写明捆绑的 CLI 包与版本，镜像 label `org.openchamber.opencode.version` 也可查询。
 
-镜像捆绑的其他工具链（Bun、Node.js、Python、Go、Rust、Gradle、gh、tea）同样在构建时解析：`scripts/resolve-toolchain.py` 读取 Dockerfile 里的**族基线**（Node 24、Python 3.13、Go 1.27、Gradle 8），再把每个族解析到当前最新的 patch 版本，结果作为 build-arg 传入并写进镜像的 `/home/openchamber/.toolchain-versions`。要跨族升级（如 Gradle 9、API 36）时修改 Dockerfile 的 ARG 主版本即可。Android SDK 的 platform/build-tools 是人工维护项，当前统一为 Android 15（API 35）。
+镜像捆绑的其他工具链（Bun、Node.js、Python、Go、Rust、Gradle、gh、tea）同样在构建时解析：`scripts/resolve-toolchain.py` 读取 Dockerfile 里的**族基线**（Node 24、Python 3.13、Go 1.27、Gradle 8），再把每个族解析到当前最新的 patch 版本，结果作为 build-arg 传入并写进镜像的 `/home/openchamber/.toolchain-versions`。要跨族升级（如 Gradle 9、API 36）时修改 Dockerfile 的 ARG 主版本即可。Android SDK 的 platform/build-tools 是人工维护项，当前统一为 Android 16（API 36）、build-tools 36.0.0。
 
 更新版本时，修改 .env 后执行：
 

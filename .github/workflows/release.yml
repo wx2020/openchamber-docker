@@ -328,7 +328,7 @@ jobs:
             - Rust: ${{ needs.build.outputs.rust_version }}
             - Java: JDK 17 (Temurin)
             - .NET: SDK 8.0
-            - Android SDK: cmdline-tools ${{ needs.build.outputs.android_cmdline_version }}, build-tools ${{ needs.build.outputs.android_build_tools_version }}, platform ${{ needs.build.outputs.android_platform_version }} (Android 15 / API 35)
+            - Android SDK: cmdline-tools ${{ needs.build.outputs.android_cmdline_version }}, build-tools ${{ needs.build.outputs.android_build_tools_version }}, platform ${{ needs.build.outputs.android_platform_version }} (Android 16 / API 36)
             - Gradle: ${{ needs.build.outputs.gradle_version }}
             - gh: ${{ needs.build.outputs.gh_version }}
             - tea: ${{ needs.build.outputs.tea_version }}
