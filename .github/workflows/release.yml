@@ -182,11 +182,12 @@ jobs:
                   aws --version >/dev/null && \
                   command -v actionlint >/dev/null && \
                   actionlint -version >/dev/null && \
-                  command -v flutter >/dev/null && \
-                  flutter --version >/dev/null && \
-                  grep -q '^flutter=' /home/openchamber/.toolchain-versions && \
-                  test -x /usr/local/bin/piliplus-patches && \
-                  ls /opt/piliplus-patches/sdk/*.patch >/dev/null 2>&1 && \
+                  if grep -q ^flutter= /home/openchamber/.toolchain-versions; then \
+                    command -v flutter >/dev/null && \
+                    flutter --version >/dev/null && \
+                    test -x /usr/local/bin/piliplus-patches && \
+                    ls /opt/piliplus-patches/sdk/*.patch >/dev/null 2>&1; \
+                  fi && \
                   apktool --version >/dev/null 2>&1 && \
                   command -v zip >/dev/null && \
                   opencode --version >/dev/null 2>&1 && \
@@ -209,7 +210,9 @@ jobs:
           awscli_actual="$(printf '%s\n' "${out}" | sed -nE 's/^awscli=//p' | head -n1)"
           actionlint_actual="$(printf '%s\n' "${out}" | sed -nE 's/^actionlint=//p' | head -n1)"
           flutter_actual="$(printf '%s\n' "${out}" | sed -nE 's/^flutter=//p' | head -n1)"
-          for value in "${rea_actual}" "${jadx_actual}" "${jadx_mcp_actual}" "${awscli_actual}" "${actionlint_actual}" "${flutter_actual}"; do
+          # Flutter is bundled only on the 2.x (official-stable) baseline; main's
+          # 1.x image has no audit key, so treat it as optional here.
+          for value in "${rea_actual}" "${jadx_actual}" "${jadx_mcp_actual}" "${awscli_actual}" "${actionlint_actual}"; do
             [ -n "${value}" ] || { echo "Could not read bundled auxiliary tool versions from the image" >&2; exit 1; }
           done
           echo "rea_version=${rea_actual}" >> "$GITHUB_OUTPUT"
@@ -311,7 +314,7 @@ jobs:
             * Bundled toolchains now track the newest release inside their family at build time (Node ${{ needs.build.outputs.node_version }}, Go ${{ needs.build.outputs.go_version }}, Gradle ${{ needs.build.outputs.gradle_version }}, gh ${{ needs.build.outputs.gh_version }}, ...), so the image no longer ages between upstream releases
             * OpenCode CLI now tracks the npm `latest` tag (still guarded to 2.x >= 2.0.20) instead of the upstream Dockerfile pin
             * Bundled the reverse-engineering toolchain (REA ${{ needs.build.outputs.rea_version }}, jadx ${{ needs.build.outputs.jadx_version }}, jadx-headless-mcp ${{ needs.build.outputs.jadx_mcp_version }}), AWS CLI ${{ needs.build.outputs.awscli_version }} and actionlint ${{ needs.build.outputs.actionlint_version }}, so a container rebuild no longer drops hand-installed tools
-            * Bundled Flutter ${{ needs.build.outputs.flutter_version }} SDK with precached engine artifacts and the pinned PiliPlus SDK patches, so a container rebuild no longer drops the TV build environment
+            ${{ needs.build.outputs.flutter_version && format('* Bundled Flutter {0} SDK with precached engine artifacts and the pinned PiliPlus SDK patches, so a container rebuild no longer drops the TV build environment', needs.build.outputs.flutter_version) || '' }}
 
             ## Bugfix
             * Dropped `generate_release_notes`, which duplicated this body
@@ -336,7 +339,7 @@ jobs:
             - Reverse engineering: REA ${{ needs.build.outputs.rea_version }}, jadx ${{ needs.build.outputs.jadx_version }}, jadx-headless-mcp ${{ needs.build.outputs.jadx_mcp_version }}
             - AWS CLI: ${{ needs.build.outputs.awscli_version }}
             - actionlint: ${{ needs.build.outputs.actionlint_version }}
-            - Flutter: ${{ needs.build.outputs.flutter_version }} (engine artifacts precached; pub/Gradle caches stay on host volumes)
+            - Flutter: ${{ needs.build.outputs.flutter_version || 'not bundled on the 1.x baseline' }}
             <small>hcloud follows Huawei Cloud's `latest` build channel, so this is the version the image actually shipped with; it can change between releases without an OpenChamber bump.</small>
 
             Published image (linux/amd64 only):

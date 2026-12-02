@@ -130,11 +130,12 @@ jobs:
                   aws --version >/dev/null && \
                   command -v actionlint >/dev/null && \
                   actionlint -version >/dev/null && \
-                  command -v flutter >/dev/null && \
-                  flutter --version >/dev/null && \
-                  grep -q '^flutter=' /home/openchamber/.toolchain-versions && \
-                  test -x /usr/local/bin/piliplus-patches && \
-                  ls /opt/piliplus-patches/sdk/*.patch >/dev/null 2>&1 && \
+                  if grep -q ^flutter= /home/openchamber/.toolchain-versions; then \
+                    command -v flutter >/dev/null && \
+                    flutter --version >/dev/null && \
+                    test -x /usr/local/bin/piliplus-patches && \
+                    ls /opt/piliplus-patches/sdk/*.patch >/dev/null 2>&1; \
+                  fi && \
                   apktool --version >/dev/null 2>&1 && \
                   command -v zip >/dev/null && \
                   opencode --version >/dev/null 2>&1 && \
