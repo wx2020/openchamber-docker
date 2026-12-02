@@ -119,6 +119,19 @@ jobs:
                   command -v hcloud >/dev/null && \
                   test -s /home/openchamber/.hcloud-version && \
                   test -s /home/openchamber/.toolchain-versions && \
+                  grep -q '^rea=' /home/openchamber/.toolchain-versions && \
+                  command -v rea >/dev/null && \
+                  rea --version >/dev/null && \
+                  command -v jadx >/dev/null && \
+                  test -x /opt/jadx/bin/jadx && \
+                  ls /opt/rea/*.jar >/dev/null 2>&1 && \
+                  test -f /home/openchamber/.agents/skills/reverse-engineer-anything/SKILL.md && \
+                  command -v aws >/dev/null && \
+                  aws --version >/dev/null && \
+                  command -v actionlint >/dev/null && \
+                  actionlint -version >/dev/null && \
+                  apktool --version >/dev/null 2>&1 && \
+                  command -v zip >/dev/null && \
                   opencode --version >/dev/null 2>&1 && \
                   echo "bundled opencode runs: ${{ steps.tools.outputs.opencode_package }}@${{ steps.tools.outputs.opencode_version }}" && \
                   echo "bundled toolchain:" && cat /home/openchamber/.toolchain-versions && \
