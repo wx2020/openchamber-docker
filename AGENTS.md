@@ -59,13 +59,13 @@ data/ workspaces/          # 运行时宿主机挂载点（不入 Git）
 
 ## Release Pipeline Incidents
 
-### 2026-12-02 2.8.1/2.8.2 镜像 entrypoint 路径写错，容器一启动就秒退（已修复，待发版）
+### 2026-12-02 2.8.1/2.8.2 镜像 entrypoint 路径写错，容器一启动就秒退（已修复并重发 v2.8.2）
 
 - **现象**：用 `ghcr.io/wx2020/openchamber-docker:2.8.1` + 现有数据卷副本起调试容器，19 秒后 `Exited (1)`，日志仅 `error: Module not found "packages/web/build/bin/cli.js"`。与数据卷无关。
 - **根因**：上游 v2.8.1/v2.8.2 的 `scripts/docker-entrypoint.sh`（63/69 行）把 CLI 写成 `packages/web/build/bin/cli.js`，但真实产物在 `packages/web/bin/cli.js`（本仓库 Dockerfile:381 `COPY .../packages/web/bin`，上游 `packages/web/` 目录只有 `bin/` 无 `build/`）；Dockerfile:376 原样 COPY 上游脚本、未修正。2.8.2 的上游脚本同样错误，故 **2.8.2 镜像也中招**。
 - **CI 为何一路绿灯**：`ci.yml`/`release.yml` 的 smoke test 用 `docker run --entrypoint sh <image> -ceu 'test -f ...'`，**绕过真实 ENTRYPOINT 只做静态文件检查**，从不启动应用，永远发现不了脚本内部路径错误。
 - **验证有效**：把 entrypoint 里的 `packages/web/build/bin/cli.js` 改成 `packages/web/bin/cli.js`（`-v fixed-entrypoint.sh:/home/openchamber/openchamber-entrypoint.sh:ro` 覆盖）后，同一份 3.6G 数据副本容器 `Up`、`/health` HTTP 200、`isOpenCodeReady:true`、RestartCount=0，生产 2.7.1 容器毫发无损。
-- **已实施的修复**：Dockerfile 构建期不再硬编码某个错误路径，而是 `find packages/web -path '*/bin/cli.js'` 动态发现真实 CLI 路径后 sed 校正 entrypoint，并 `grep -q "bun ${cli_rel}"` 校验补丁生效（上游再改路径也不会静默回归）；COPY 改 `--chown=openchamber:openchamber` 因镜像内该文件属主 `root:root 644`、`USER openchamber` 直接 sed 无写权限必失败。`ci.yml`/`release.yml` 各补一条 `Smoke test real startup`：用真实 entrypoint 起容器（3999 端口）+ `/health` 探活，容器 exited 立即打印日志失败，90s 无健康也失败——原静态烟测用 `--entrypoint sh` 绕过入口，永远看不到这类错误。**命令逻辑已在 2.8.1/2.7.1 镜像实测 `PATCH_OK`，CI 探活脚本实测 `SMOKE_STEP_OK`；尚未重新构建发版。**
+- **已实施的修复**：Dockerfile 构建期不再硬编码某个错误路径，而是 `find packages/web -path '*/bin/cli.js'` 动态发现真实 CLI 路径后 sed 校正 entrypoint，并 `grep -q "bun ${cli_rel}"` 校验补丁生效（上游再改路径也不会静默回归）；COPY 改 `--chown=openchamber:openchamber` 因镜像内该文件属主 `root:root 644`、`USER openchamber` 直接 sed 无写权限必失败。`ci.yml`/`release.yml` 各补一条 `Smoke test real startup`：用真实 entrypoint 起容器（3999 端口）+ `/health` 探活，容器 exited 立即打印日志失败，90s 无健康也失败——原静态烟测用 `--entrypoint sh` 绕过入口，永远看不到这类错误。**命令逻辑已在 2.8.1/2.7.1 镜像实测 `PATCH_OK`，CI 探活脚本实测 `SMOKE_STEP_OK`。** 2026-12-02 已重发 v2.8.2：`git tag -f -a v2.8.2 -m "Release v2.8.2" <含修复的提交>` 后 force push tag（`softprops/action-gh-release` 见 tag 已存在只更新 body、不移动 tag，必须手动移），再从 `official-stable` 用 `gh workflow run release.yml --ref official-stable -f version=2.8.2 -f upstream_ref=v2.8.2` 触发（**不要走 manual-release.yml**：它会把 main 合进 official-stable，两分支基线差异大易冲突）；Release run `46831341293` 全绿，tag `v2.8.2` 指向 `a7c8ec8`，Release body 的 Bugfix 已写明本次修复。坑：`gh release view --json isLatest` 不是合法字段。
 
 ### 2026-10-11 起同步停摆：workflow 文件里的非法 permission scope（已修）
 
