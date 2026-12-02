@@ -39,6 +39,12 @@ jobs:
       opencode_version: ${{ steps.tools.outputs.opencode_version }}
       opencode_package: ${{ steps.tools.outputs.opencode_package }}
       hcloud_version: ${{ steps.image.outputs.hcloud_version }}
+      rea_version: ${{ steps.image.outputs.rea_version }}
+      jadx_version: ${{ steps.image.outputs.jadx_version }}
+      jadx_mcp_version: ${{ steps.image.outputs.jadx_mcp_version }}
+      awscli_version: ${{ steps.image.outputs.awscli_version }}
+      actionlint_version: ${{ steps.image.outputs.actionlint_version }}
+      flutter_version: ${{ steps.image.outputs.flutter_version }}
       bun_version: ${{ steps.tools.outputs.bun_version }}
       node_version: ${{ steps.tools.outputs.node_version }}
       python_version: ${{ steps.tools.outputs.python_version }}
@@ -165,6 +171,26 @@ jobs:
                   command -v hcloud >/dev/null && \
                   test -s /home/openchamber/.hcloud-version && \
                   test -s /home/openchamber/.toolchain-versions && \
+                  if grep -q ^rea= /home/openchamber/.toolchain-versions; then \
+                    command -v rea >/dev/null && \
+                    rea --version >/dev/null && \
+                    command -v jadx >/dev/null && \
+                    test -x /opt/jadx/bin/jadx && \
+                    ls /opt/rea/*.jar >/dev/null 2>&1 && \
+                    test -f /home/openchamber/.agents/skills/reverse-engineer-anything/SKILL.md && \
+                    command -v aws >/dev/null && \
+                    aws --version >/dev/null && \
+                    command -v actionlint >/dev/null && \
+                    actionlint -version >/dev/null && \
+                    apktool --version >/dev/null 2>&1 && \
+                    command -v zip >/dev/null && \
+                    if grep -q ^flutter= /home/openchamber/.toolchain-versions; then \
+                      command -v flutter >/dev/null && \
+                      flutter --version >/dev/null && \
+                      test -x /usr/local/bin/piliplus-patches && \
+                      ls /opt/piliplus-patches/sdk/*.patch >/dev/null 2>&1; \
+                    fi; \
+                  fi && \
                   opencode --version >/dev/null 2>&1 && \
                   echo "bundled opencode runs: ${{ steps.tools.outputs.opencode_package }}@${{ steps.tools.outputs.opencode_version }}" && \
                   echo "bundled toolchain:" && cat /home/openchamber/.toolchain-versions && \
@@ -177,6 +203,27 @@ jobs:
           fi
           echo "hcloud_version=${hcloud}" >> "$GITHUB_OUTPUT"
           echo "Bundled KooCLI: hcloud ${hcloud}"
+          # The smoke test prints the image's own .toolchain-versions audit file;
+          # read the pinned auxiliary tools back from it for the release body.
+          rea_actual="$(printf '%s\n' "${out}" | sed -nE 's/^rea=//p' | head -n1)"
+          jadx_actual="$(printf '%s\n' "${out}" | sed -nE 's/^jadx=//p' | head -n1)"
+          jadx_mcp_actual="$(printf '%s\n' "${out}" | sed -nE 's/^jadx_mcp=//p' | head -n1)"
+          awscli_actual="$(printf '%s\n' "${out}" | sed -nE 's/^awscli=//p' | head -n1)"
+          actionlint_actual="$(printf '%s\n' "${out}" | sed -nE 's/^actionlint=//p' | head -n1)"
+          flutter_actual="$(printf '%s\n' "${out}" | sed -nE 's/^flutter=//p' | head -n1)"
+          # These tools are bundled only on the 2.x (official-stable) baseline;
+          # main's 1.x image has no audit keys, so treat them as optional here.
+          if [ -n "${rea_actual}" ]; then
+            for value in "${rea_actual}" "${jadx_actual}" "${jadx_mcp_actual}" "${awscli_actual}" "${actionlint_actual}"; do
+              [ -n "${value}" ] || { echo "Could not read bundled auxiliary tool versions from the image" >&2; exit 1; }
+            done
+          fi
+          echo "rea_version=${rea_actual}" >> "$GITHUB_OUTPUT"
+          echo "jadx_version=${jadx_actual}" >> "$GITHUB_OUTPUT"
+          echo "jadx_mcp_version=${jadx_mcp_actual}" >> "$GITHUB_OUTPUT"
+          echo "awscli_version=${awscli_actual}" >> "$GITHUB_OUTPUT"
+          echo "actionlint_version=${actionlint_actual}" >> "$GITHUB_OUTPUT"
+          echo "flutter_version=${flutter_actual}" >> "$GITHUB_OUTPUT"
           node_actual="$(docker run --rm --platform linux/amd64 --entrypoint node "${image}" -v | sed 's/^v//')"
           go_actual="$(docker run --rm --platform linux/amd64 --entrypoint go "${image}" version | awk '{print $3}' | sed 's/^go//')"
           gh_actual="$(docker run --rm --platform linux/amd64 --entrypoint gh "${image}" --version | awk '{print $3}')"
@@ -269,6 +316,8 @@ jobs:
             * Bundled Huawei Cloud KooCLI (`hcloud`) ${{ needs.build.outputs.hcloud_version }} for DNS and other cloud service operations
             * Bundled toolchains now track the newest release inside their family at build time (Node ${{ needs.build.outputs.node_version }}, Go ${{ needs.build.outputs.go_version }}, Gradle ${{ needs.build.outputs.gradle_version }}, gh ${{ needs.build.outputs.gh_version }}, ...), so the image no longer ages between upstream releases
             * OpenCode CLI now tracks the npm `latest` tag (still guarded to 2.x >= 2.0.20) instead of the upstream Dockerfile pin
+            ${{ needs.build.outputs.rea_version && format('* Bundled the reverse-engineering toolchain (REA {0}, jadx {1}, jadx-headless-mcp {2}), AWS CLI {3} and actionlint {4}, so a container rebuild no longer drops hand-installed tools', needs.build.outputs.rea_version, needs.build.outputs.jadx_version, needs.build.outputs.jadx_mcp_version, needs.build.outputs.awscli_version, needs.build.outputs.actionlint_version) || '' }}
+            ${{ needs.build.outputs.flutter_version && format('* Bundled Flutter {0} SDK with precached engine artifacts and the pinned PiliPlus SDK patches, so a container rebuild no longer drops the TV build environment', needs.build.outputs.flutter_version) || '' }}
 
             ## Bugfix
             * Dropped `generate_release_notes`, which duplicated this body
@@ -285,11 +334,15 @@ jobs:
             - Rust: ${{ needs.build.outputs.rust_version }}
             - Java: JDK 17 (Temurin)
             - .NET: SDK 8.0
-            - Android SDK: cmdline-tools ${{ needs.build.outputs.android_cmdline_version }}, build-tools ${{ needs.build.outputs.android_build_tools_version }}, platform ${{ needs.build.outputs.android_platform_version }} (Android 15 / API 35)
+            - Android SDK: cmdline-tools ${{ needs.build.outputs.android_cmdline_version }}, build-tools ${{ needs.build.outputs.android_build_tools_version }}, platform ${{ needs.build.outputs.android_platform_version }} (Android 16 / API 36)
             - Gradle: ${{ needs.build.outputs.gradle_version }}
             - gh: ${{ needs.build.outputs.gh_version }}
             - tea: ${{ needs.build.outputs.tea_version }}
             - Huawei Cloud KooCLI (hcloud): ${{ needs.build.outputs.hcloud_version }}
+            - Reverse engineering: ${{ needs.build.outputs.rea_version && format('REA {0}, jadx {1}, jadx-headless-mcp {2}', needs.build.outputs.rea_version, needs.build.outputs.jadx_version, needs.build.outputs.jadx_mcp_version) || 'not bundled on the 1.x baseline' }}
+            - AWS CLI: ${{ needs.build.outputs.awscli_version || 'not bundled on the 1.x baseline' }}
+            - actionlint: ${{ needs.build.outputs.actionlint_version || 'not bundled on the 1.x baseline' }}
+            - Flutter: ${{ needs.build.outputs.flutter_version || 'not bundled on the 1.x baseline' }}
             <small>hcloud follows Huawei Cloud's `latest` build channel, so this is the version the image actually shipped with; it can change between releases without an OpenChamber bump.</small>
 
             Published image (linux/amd64 only):
