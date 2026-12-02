@@ -165,9 +165,11 @@ RUN mkdir -p /opt/piliplus-patches/sdk /opt/piliplus-patches/material \
            -o "/opt/piliplus-patches/material/${p}"; \
        done
 COPY tool/apply-piliplus-patches.sh /tmp/apply-piliplus-patches.sh
+# Keep /opt/flutter/.git: the flutter tool refuses to run ("The Flutter
+# directory is not a clone of the GitHub project") without it, even for
+# `flutter --version`. It also lets the patches be reverted if needed.
 RUN bash /tmp/apply-piliplus-patches.sh sdk \
     && rm /tmp/apply-piliplus-patches.sh \
-    && rm -rf /opt/flutter/.git \
     && chown -R 1000:1000 /opt/flutter /opt/piliplus-patches
 
 # ============================================
