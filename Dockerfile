@@ -375,7 +375,18 @@ LABEL org.opencontainers.image.title="OpenChamber" \
       org.opencontainers.image.revision="${OPENCHAMBER_REF}" \
       org.opencontainers.image.licenses="MIT" \
       org.openchamber.opencode.version="${OPENCODE_VERSION}"
-COPY --from=source /src/scripts/docker-entrypoint.sh /home/openchamber/openchamber-entrypoint.sh
+# Upstream's docker-entrypoint.sh has shipped a stale CLI path (v2.8.1/v2.8.2
+# point at packages/web/build/bin/cli.js while the CLI actually lives at
+# packages/web/bin/cli.js). Resolve the real path from the built artifacts and
+# patch it here, so any future upstream script edit cannot reintroduce a dead
+# path silently. --chown is required because USER openchamber cannot write a
+# root:root COPY'd file.
+COPY --chown=openchamber:openchamber --from=source /src/scripts/docker-entrypoint.sh /home/openchamber/openchamber-entrypoint.sh
+RUN set -eu; \
+    cli_rel="$(cd /home/openchamber && find packages/web -path '*/node_modules' -prune -o -path '*/bin/cli.js' -print -quit)"; \
+    test -n "${cli_rel}" || { echo 'No packages/web/**/bin/cli.js found in image' >&2; exit 1; }; \
+    sed -i "s#packages/web/[A-Za-z0-9_/]*bin/cli.js#${cli_rel}#g" /home/openchamber/openchamber-entrypoint.sh; \
+    grep -q "bun ${cli_rel}" /home/openchamber/openchamber-entrypoint.sh || { echo 'Entrypoint CLI path patch failed' >&2; exit 1; }
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=deps /app/packages/web/node_modules ./packages/web/node_modules
 COPY --from=builder /app/package.json ./package.json
