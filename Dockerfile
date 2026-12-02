@@ -382,11 +382,6 @@ LABEL org.opencontainers.image.title="OpenChamber" \
 # path silently. --chown is required because USER openchamber cannot write a
 # root:root COPY'd file.
 COPY --chown=openchamber:openchamber --from=source /src/scripts/docker-entrypoint.sh /home/openchamber/openchamber-entrypoint.sh
-RUN set -eu; \
-    cli_rel="$(cd /home/openchamber && find packages/web -path '*/node_modules' -prune -o -path '*/bin/cli.js' -print -quit)"; \
-    test -n "${cli_rel}" || { echo 'No packages/web/**/bin/cli.js found in image' >&2; exit 1; }; \
-    sed -i "s#packages/web/[A-Za-z0-9_/]*bin/cli.js#${cli_rel}#g" /home/openchamber/openchamber-entrypoint.sh; \
-    grep -q "bun ${cli_rel}" /home/openchamber/openchamber-entrypoint.sh || { echo 'Entrypoint CLI path patch failed' >&2; exit 1; }
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=deps /app/packages/web/node_modules ./packages/web/node_modules
 COPY --from=builder /app/package.json ./package.json
@@ -397,6 +392,15 @@ COPY --from=builder /app/packages/web/dist ./packages/web/dist
 COPY --from=builder /app/packages/web/public ./packages/web/public
 COPY --from=builder /app/packages/sdk/package.json ./packages/sdk/package.json
 COPY --from=builder /app/packages/sdk/dist ./packages/sdk/dist
+
+# Patch the upstream entrypoint only after every artifact is in place: resolve
+# the real CLI path from the built tree and fail loudly if the patch did not
+# land (a future upstream script change cannot reintroduce a dead path).
+RUN set -eu; \
+    cli_rel="$(cd /home/openchamber && find packages/web -path '*/node_modules' -prune -o -path '*/bin/cli.js' -print -quit)"; \
+    test -n "${cli_rel}" || { echo 'No packages/web/**/bin/cli.js found in image' >&2; exit 1; }; \
+    sed -i "s#packages/web/[A-Za-z0-9_/]*bin/cli.js#${cli_rel}#g" /home/openchamber/openchamber-entrypoint.sh; \
+    grep -q "bun ${cli_rel}" /home/openchamber/openchamber-entrypoint.sh || { echo 'Entrypoint CLI path patch failed' >&2; exit 1; }
 
 EXPOSE 3000
 ENTRYPOINT ["sh", "/home/openchamber/openchamber-entrypoint.sh"]
