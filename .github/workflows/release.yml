@@ -360,6 +360,8 @@ jobs:
             ${{ needs.build.outputs.flutter_version && format('* Bundled Flutter {0} SDK with precached engine artifacts and the pinned PiliPlus SDK patches, so a container rebuild no longer drops the TV build environment', needs.build.outputs.flutter_version) || '' }}
 
             ## Bugfix
+            * Corrected the upstream entrypoint's stale CLI path at build time (it previously pointed at `packages/web/build/bin/cli.js` and the container exited immediately with `Module not found`); the patch resolves the real path from the built artifacts and fails the build if it cannot apply, so future upstream script edits cannot regress silently
+            * Added a real-startup `/health` probe to the CI and release smoke tests; the old static checks bypassed the entrypoint and could not catch a broken start command
             * Dropped `generate_release_notes`, which duplicated this body
             * Release notes read the versions the image actually shipped from `/home/openchamber/.toolchain-versions` instead of hardcoded strings
             * Bun base image moved to ${{ needs.build.outputs.bun_version }}, matching the upstream release
