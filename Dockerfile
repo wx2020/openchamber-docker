@@ -12,6 +12,12 @@ ARG DOTNET_VERSION=8.0
 # was built and tested against; scripts/resolve-toolchain.py reads that pin and
 # passes it as a build arg, so this default only covers local builds.
 ARG BUN_VERSION=1.4.4
+# Flutter SDK for the PiliPlus TV build. Pinned like REA/jadx (not auto-resolved):
+# TV needs exactly 3.47.9 (newer majors drop the Impeller opt-out). PILIPLUS_PATCH_REF
+# is a pinned upstream PiliPlus commit; its GPL-3.0 patches are fetched at build
+# time rather than vendored into this MIT repo.
+ARG FLUTTER_VERSION=3.47.9
+ARG PILIPLUS_PATCH_REF=217fb54f51f6764176319bbdedab2a7522d75401
 
 FROM alpine:3.22 AS source
 ARG OPENCHAMBER_REPOSITORY
@@ -120,6 +126,51 @@ ENV PATH="/opt/gradle/bin:${PATH}"
 FROM mcr.microsoft.com/dotnet/sdk:${DOTNET_VERSION} AS dotnet
 
 # ============================================
+# Flutter SDK Stage - dedicated stage so bumps to Node/Go/Gradle/Android SDK
+# never invalidate the 1.58 GB tarball download. Engine artifacts are precached
+# here so the first `flutter build` in a fresh container needs no network.
+# App-level caches (pub cache / Gradle) stay on host volumes, see compose.
+# ============================================
+FROM debian:bookworm-slim AS flutter
+ARG FLUTTER_VERSION
+ARG PILIPLUS_PATCH_REF
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates curl git unzip xz-utils \
+    && rm -rf /var/lib/apt/lists/* \
+    && curl -fsSL "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${FLUTTER_VERSION}-stable.tar.xz" -o /tmp/flutter.tar.xz \
+    && tar -xf /tmp/flutter.tar.xz -C /opt \
+    && rm /tmp/flutter.tar.xz \
+    && git config --global --add safe.directory /opt/flutter \
+    && /opt/flutter/bin/flutter --version \
+    && /opt/flutter/bin/flutter precache --android
+# Fetch patches from the pinned upstream commit (no GPL source in this repo).
+# Keep the files in the image: `piliplus-patches material` re-applies them to
+# the host-mounted pub cache, whose contents a container rebuild cannot preserve.
+RUN mkdir -p /opt/piliplus-patches/sdk /opt/piliplus-patches/material \
+    && for p in modal_barrier.patch text_selection.patch mouse_cursor.patch image_anim.patch \
+                layout_builder.patch navigation_drawer.patch popup_menu.patch fab.patch \
+                null_safety_for_selectable_region.patch selectable_region.patch \
+                editable_text.patch text_field.patch scroll_position.patch scrollable.patch \
+                scrollable_gesture.patch draggable_scrollable_sheet.patch scaffold.patch \
+                text.patch text_painter.patch sliver.patch refresh_indicator.patch \
+                double_tap_gesture.patch media_query.patch bottom_sheet_android.patch \
+                scroll_view.patch navigator.patch; do \
+         curl -fsSL "https://raw.githubusercontent.com/bggRGjQaUbCoE/PiliPlus/${PILIPLUS_PATCH_REF}/lib/scripts/${p}" \
+           -o "/opt/piliplus-patches/sdk/${p}"; \
+       done \
+    && for p in modal_barrier_material.patch navigation_drawer.patch popup_menu.patch fab.patch \
+                text_field.patch scaffold.patch refresh_indicator.patch tabs.patch \
+                bottom_sheet_android.patch; do \
+         curl -fsSL "https://raw.githubusercontent.com/bggRGjQaUbCoE/PiliPlus/${PILIPLUS_PATCH_REF}/lib/scripts/material/${p}" \
+           -o "/opt/piliplus-patches/material/${p}"; \
+       done
+COPY tool/apply-piliplus-patches.sh /tmp/apply-piliplus-patches.sh
+RUN bash /tmp/apply-piliplus-patches.sh sdk \
+    && rm /tmp/apply-piliplus-patches.sh \
+    && rm -rf /opt/flutter/.git \
+    && chown -R 1000:1000 /opt/flutter /opt/piliplus-patches
+
+# ============================================
 # Final Runtime Image
 # ============================================
 FROM oven/bun:${BUN_VERSION} AS runtime
@@ -149,6 +200,8 @@ ARG JADX_VERSION=1.5.6
 ARG JADX_MCP_VERSION=0.7.1
 ARG AWSCLI_VERSION=2.42.5
 ARG ACTIONLINT_VERSION=1.7.7
+ARG FLUTTER_VERSION=3.47.9
+ARG PILIPLUS_PATCH_REF=217fb54f51f6764176319bbdedab2a7522d75401
 # Huawei Cloud KooCLI (command `hcloud`), all services incl. DNS. Its official
 # install script is interactive, so the tarball is unpacked here instead.
 # Tracks whatever /cli/latest/ serves: the RUN below reads the shipped binary's
@@ -231,6 +284,12 @@ COPY --from=runtimes /root/.cargo /home/openchamber/.cargo
 COPY --from=runtimes /root/.rustup /home/openchamber/.rustup
 COPY --from=runtimes /opt/android-sdk /opt/android-sdk
 COPY --from=runtimes /opt/gradle /opt/gradle
+# Flutter SDK (pinned 3.47.9, engine artifacts precached, SDK patches applied).
+# The patch files stay in the image so `piliplus-patches material` can restore
+# material_ui patches on a fresh host-mounted pub cache before each build.
+COPY --from=flutter /opt/flutter /opt/flutter
+COPY --from=flutter /opt/piliplus-patches /opt/piliplus-patches
+COPY --chmod=755 tool/apply-piliplus-patches.sh /usr/local/bin/piliplus-patches
 # .NET SDK is self-contained under /usr/share/dotnet
 COPY --from=dotnet /usr/share/dotnet /usr/share/dotnet
 
@@ -239,7 +298,7 @@ ENV DOTNET_ROOT=/usr/share/dotnet
 ENV DOTNET_CLI_TELEMETRY_OPTOUT=1
 ENV DOTNET_NOLOGO=1
 ENV NPM_CONFIG_PREFIX=/home/openchamber/.npm-global
-ENV PATH="${NPM_CONFIG_PREFIX}/bin:/usr/local/bin:/opt/jadx/bin:${DOTNET_ROOT}:${JAVA_HOME}/bin:/opt/gradle/bin:/opt/android-sdk/cmdline-tools/latest/bin:/opt/android-sdk/platform-tools:/usr/local/go/bin:/home/openchamber/.cargo/bin:${PATH}"
+ENV PATH="${NPM_CONFIG_PREFIX}/bin:/usr/local/bin:/opt/jadx/bin:/opt/flutter/bin:${DOTNET_ROOT}:${JAVA_HOME}/bin:/opt/gradle/bin:/opt/android-sdk/cmdline-tools/latest/bin:/opt/android-sdk/platform-tools:/usr/local/go/bin:/home/openchamber/.cargo/bin:${PATH}"
 ENV GOPATH=/home/openchamber/go
 ENV RUSTUP_HOME=/home/openchamber/.rustup
 ENV ANDROID_HOME=/opt/android-sdk
@@ -298,11 +357,12 @@ RUN mkdir -p /home/openchamber/.npm-global \
 
 # Audit trail: CI reads this back in the smoke test and the release body quotes
 # it, so the notes describe what the image actually contains.
-RUN printf 'bun=%s\nnode=%s\npython=%s\ngo=%s\nrust=%s\ngradle=%s\ngh=%s\ntea=%s\njava=17\ndotnet=8.0\nandroid_platform=%s\nandroid_build_tools=%s\nandroid_cmdline=%s\nopencode=%s@%s\nrea=%s\njadx=%s\njadx_mcp=%s\nawscli=%s\nactionlint=%s\n' \
+RUN printf 'bun=%s\nnode=%s\npython=%s\ngo=%s\nrust=%s\ngradle=%s\ngh=%s\ntea=%s\njava=17\ndotnet=8.0\nandroid_platform=%s\nandroid_build_tools=%s\nandroid_cmdline=%s\nopencode=%s@%s\nrea=%s\njadx=%s\njadx_mcp=%s\nawscli=%s\nactionlint=%s\nflutter=%s\npiliplus_patch=%s\n' \
       "${BUN_VERSION}" "${NODE_VERSION}" "${PYTHON_VERSION}" "${GO_VERSION}" "${RUST_VERSION}" "${GRADLE_VERSION}" \
       "${GH_VERSION}" "${TEA_VERSION}" "${ANDROID_PLATFORM_VERSION}" "${ANDROID_BUILD_TOOLS_VERSION}" \
       "${ANDROID_CMDLINE_VERSION}" "${OPENCODE_PACKAGE}" "${OPENCODE_VERSION}" \
       "${REA_VERSION}" "${JADX_VERSION}" "${JADX_MCP_VERSION}" "${AWSCLI_VERSION}" "${ACTIONLINT_VERSION}" \
+      "${FLUTTER_VERSION}" "${PILIPLUS_PATCH_REF}" \
       > /home/openchamber/.toolchain-versions
 
 LABEL org.opencontainers.image.title="OpenChamber" \
