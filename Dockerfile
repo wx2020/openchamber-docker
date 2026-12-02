@@ -289,8 +289,8 @@ COPY --from=runtimes /opt/gradle /opt/gradle
 # Flutter SDK (pinned 3.47.9, engine artifacts precached, SDK patches applied).
 # The patch files stay in the image so `piliplus-patches material` can restore
 # material_ui patches on a fresh host-mounted pub cache before each build.
-COPY --from=flutter /opt/flutter /opt/flutter
-COPY --from=flutter /opt/piliplus-patches /opt/piliplus-patches
+COPY --chown=1000:1000 --from=flutter /opt/flutter /opt/flutter
+COPY --chown=1000:1000 --from=flutter /opt/piliplus-patches /opt/piliplus-patches
 COPY --chmod=755 tool/apply-piliplus-patches.sh /usr/local/bin/piliplus-patches
 # .NET SDK is self-contained under /usr/share/dotnet
 COPY --from=dotnet /usr/share/dotnet /usr/share/dotnet
@@ -323,6 +323,7 @@ USER openchamber
 # as unmanaged by `rea doctor`). The CLI lands at the exact path the persistent
 # mcp.rea registration already points to.
 RUN mkdir -p /home/openchamber/.npm-global \
+    && git config --file /home/openchamber/.gitconfig --add safe.directory /opt/flutter \
     && mkdir -p /home/openchamber/.local /home/openchamber/.config /home/openchamber/.ssh \
     && npm config set prefix /home/openchamber/.npm-global \
     && npm install -g --allow-scripts=rea-agents rea-agents@${REA_VERSION} \
