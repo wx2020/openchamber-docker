@@ -13,10 +13,16 @@ services:
       - ./data/opencode/state:/home/openchamber/.local/state/opencode
       - ./data/opencode/config:/home/openchamber/.config/opencode
       - ./data/ssh:/home/openchamber/.ssh
+      - ./data/aws:/home/openchamber/.config/aws
       - ./workspaces:/home/openchamber/workspaces
     environment:
       # Docker binds OpenChamber to 0.0.0.0 for port mapping, so UI auth is required.
       OPENCHAMBER_UI_PASSWORD: ${OPENCHAMBER_UI_PASSWORD:?Set OPENCHAMBER_UI_PASSWORD before exposing OpenChamber through Docker}
+
+      # The AWS CLI binary is baked into the image; credentials must not be.
+      # ~/.aws is not a persistent volume, so point both files at ~/.config/aws.
+      AWS_CONFIG_FILE: /home/openchamber/.config/aws/config
+      AWS_SHARED_CREDENTIALS_FILE: /home/openchamber/.config/aws/credentials
 
       # Optional tunnel settings:
       # OPENCHAMBER_TUNNEL_PROVIDER: ${OPENCHAMBER_TUNNEL_PROVIDER}

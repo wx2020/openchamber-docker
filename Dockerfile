@@ -138,6 +138,17 @@ ARG TEA_VERSION=0.16.0
 ARG ANDROID_CMDLINE_VERSION=15859902
 ARG ANDROID_BUILD_TOOLS_VERSION=35.0.0
 ARG ANDROID_PLATFORM_VERSION=35
+# Reverse-engineering / auxiliary tooling. Pinned here (like the Android SDK
+# versions) rather than auto-resolved: these are reviewed cross-version bumps,
+# and the jadx MCP JAR is content-verified against the publisher's checksum.
+# The REA npm prefix is /home/openchamber/.npm-global, matching the persistent
+# mcp.rea registration in ~/.config/opencode/opencode.json exactly, so a rebuilt
+# container recovers the MCP server without any config change.
+ARG REA_VERSION=6.9.0
+ARG JADX_VERSION=1.5.6
+ARG JADX_MCP_VERSION=0.7.1
+ARG AWSCLI_VERSION=2.42.5
+ARG ACTIONLINT_VERSION=1.7.7
 # Huawei Cloud KooCLI (command `hcloud`), all services incl. DNS. Its official
 # install script is interactive, so the tarball is unpacked here instead.
 # Tracks whatever /cli/latest/ serves: the RUN below reads the shipped binary's
@@ -160,8 +171,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     jq \
     less \
     openssh-client \
+    unzip \
     wget \
     yq \
+    zip \
+    apktool \
+    procps \
     && rm -rf /var/lib/apt/lists/* \
     && curl -fsSL https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_amd64.tar.gz | tar -xz -C /tmp \
     && mv /tmp/gh_${GH_VERSION}_linux_amd64/bin/gh /usr/local/bin/gh \
@@ -177,6 +192,32 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && printf '%s' "${hcloud_ver}" > /home/openchamber/.hcloud-version \
     && echo "Bundled KooCLI: hcloud ${hcloud_ver}" \
     && rm -f /tmp/README.md /tmp/OpenSourceSoftwareNotice.md
+
+# Reverse-engineering helpers and auxiliary CLIs.
+# jadx ships a flat bin/ + lib/ layout: keep it under /opt/jadx and put bin on
+# PATH instead of symlinking, since its launch script resolves lib/ relative to itself.
+# The jadx MCP JAR is caller-supplied (REA does not download it), so verify it
+# against the upstream checksum. It lives outside ~/.local/share/opencode because
+# that directory is a bind-mounted persistent volume, which would hide a
+# packaged copy; the volume copy remains the one referenced by mcp.rea.
+# AWS CLI is self-contained and ships no credentials. actionlint replaces the
+# old /tmp/opencode copy, which a bind mount can wipe.
+RUN mkdir -p /opt/jadx /opt/rea \
+    && curl -fsSL "https://github.com/skylot/jadx/releases/download/v${JADX_VERSION}/jadx-${JADX_VERSION}.zip" -o /tmp/jadx.zip \
+    && unzip -q /tmp/jadx.zip -d /opt/jadx \
+    && rm /tmp/jadx.zip \
+    && chmod +x /opt/jadx/bin/jadx /opt/jadx/bin/jadx-gui \
+    && curl -fsSL "https://github.com/1013503897/jadx-headless-mcp/releases/download/v${JADX_MCP_VERSION}/jadx-headless-mcp-${JADX_MCP_VERSION}-all.jar" -o "/opt/rea/jadx-headless-mcp-${JADX_MCP_VERSION}-all.jar" \
+    && curl -fsSL "https://github.com/1013503897/jadx-headless-mcp/releases/download/v${JADX_MCP_VERSION}/jadx-headless-mcp.sha256" -o /tmp/jadx-headless-mcp.sha256 \
+    && (cd /opt/rea && sha256sum -c /tmp/jadx-headless-mcp.sha256) \
+    && rm /tmp/jadx-headless-mcp.sha256 \
+    && curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64-${AWSCLI_VERSION}.zip" -o /tmp/awscliv2.zip \
+    && unzip -q /tmp/awscliv2.zip -d /tmp \
+    && /tmp/aws/install --bin-dir /usr/local/bin --install-dir /usr/local/aws-cli \
+    && rm -rf /tmp/aws /tmp/awscliv2.zip \
+    && curl -fsSL "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" \
+       | tar -xz -C /usr/local/bin actionlint \
+    && echo "Bundled auxiliary tools: rea ${REA_VERSION}, jadx ${JADX_VERSION}, jadx-mcp ${JADX_MCP_VERSION}, awscli ${AWSCLI_VERSION}, actionlint ${ACTIONLINT_VERSION}"
 
 COPY --from=cloudflare/cloudflared@sha256:6d91c121b803126f7a5344005d17a9324788fc09d305b6e2560ec6040a7ae283 /usr/local/bin/cloudflared /usr/local/bin/cloudflared
 
@@ -198,7 +239,7 @@ ENV DOTNET_ROOT=/usr/share/dotnet
 ENV DOTNET_CLI_TELEMETRY_OPTOUT=1
 ENV DOTNET_NOLOGO=1
 ENV NPM_CONFIG_PREFIX=/home/openchamber/.npm-global
-ENV PATH="${NPM_CONFIG_PREFIX}/bin:/usr/local/bin:${DOTNET_ROOT}:${JAVA_HOME}/bin:/opt/gradle/bin:/opt/android-sdk/cmdline-tools/latest/bin:/opt/android-sdk/platform-tools:/usr/local/go/bin:/home/openchamber/.cargo/bin:${PATH}"
+ENV PATH="${NPM_CONFIG_PREFIX}/bin:/usr/local/bin:/opt/jadx/bin:${DOTNET_ROOT}:${JAVA_HOME}/bin:/opt/gradle/bin:/opt/android-sdk/cmdline-tools/latest/bin:/opt/android-sdk/platform-tools:/usr/local/go/bin:/home/openchamber/.cargo/bin:${PATH}"
 ENV GOPATH=/home/openchamber/go
 ENV RUSTUP_HOME=/home/openchamber/.rustup
 ENV ANDROID_HOME=/opt/android-sdk
@@ -216,9 +257,17 @@ USER openchamber
 # Run the setup as the unprivileged user, like the upstream image does: creating
 # these as root leaves them unwritable, and the CLI then fails at startup with
 # EACCES when it tries to create ~/.local/share.
+# REA's CLI and skill ship together in the npm package. Copy the skill into
+# ~/.agents/skills (not ~/.config/opencode/skills: a symlink there is reported
+# as unmanaged by `rea doctor`). The CLI lands at the exact path the persistent
+# mcp.rea registration already points to.
 RUN mkdir -p /home/openchamber/.npm-global \
     && mkdir -p /home/openchamber/.local /home/openchamber/.config /home/openchamber/.ssh \
     && npm config set prefix /home/openchamber/.npm-global \
+    && npm install -g --allow-scripts=rea-agents rea-agents@${REA_VERSION} \
+    && mkdir -p /home/openchamber/.agents/skills \
+    && cp -R "${NPM_CONFIG_PREFIX}/lib/node_modules/rea-agents/skills/reverse-engineer-anything" /home/openchamber/.agents/skills/ \
+    && command -v rea >/dev/null \
     && { pkg="${OPENCODE_PACKAGE}"; \
          if [ "${pkg}" = "auto" ]; then \
            ver="${OPENCHAMBER_VERSION}"; \
@@ -249,10 +298,11 @@ RUN mkdir -p /home/openchamber/.npm-global \
 
 # Audit trail: CI reads this back in the smoke test and the release body quotes
 # it, so the notes describe what the image actually contains.
-RUN printf 'bun=%s\nnode=%s\npython=%s\ngo=%s\nrust=%s\ngradle=%s\ngh=%s\ntea=%s\njava=17\ndotnet=8.0\nandroid_platform=%s\nandroid_build_tools=%s\nandroid_cmdline=%s\nopencode=%s@%s\n' \
+RUN printf 'bun=%s\nnode=%s\npython=%s\ngo=%s\nrust=%s\ngradle=%s\ngh=%s\ntea=%s\njava=17\ndotnet=8.0\nandroid_platform=%s\nandroid_build_tools=%s\nandroid_cmdline=%s\nopencode=%s@%s\nrea=%s\njadx=%s\njadx_mcp=%s\nawscli=%s\nactionlint=%s\n' \
       "${BUN_VERSION}" "${NODE_VERSION}" "${PYTHON_VERSION}" "${GO_VERSION}" "${RUST_VERSION}" "${GRADLE_VERSION}" \
       "${GH_VERSION}" "${TEA_VERSION}" "${ANDROID_PLATFORM_VERSION}" "${ANDROID_BUILD_TOOLS_VERSION}" \
       "${ANDROID_CMDLINE_VERSION}" "${OPENCODE_PACKAGE}" "${OPENCODE_VERSION}" \
+      "${REA_VERSION}" "${JADX_VERSION}" "${JADX_MCP_VERSION}" "${AWSCLI_VERSION}" "${ACTIONLINT_VERSION}" \
       > /home/openchamber/.toolchain-versions
 
 LABEL org.opencontainers.image.title="OpenChamber" \
