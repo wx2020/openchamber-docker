@@ -43,22 +43,31 @@ FROM deps AS builder
 WORKDIR /app
 COPY --from=source /src/ .
 # Temporary workaround for an upstream v2.10.0+ declaration-emit bug (TS4023):
-# service-contracts.ts exports RESOLVED_WORKTREE_START_COMMIT as an untyped
-# Symbol, and worktree-creation.ts re-exports a function whose inferred type
-# uses it; with declaration:true tsc cannot name the symbol in the .d.ts and
-# `bun run build:web` dies, which is why v2.10.0/v2.10.1 never produced images.
-# `unique symbol` is the standard upstream fix; remove this block once upstream
-# ships it. This stage runs as root (unlike the runtime stage's USER
-# openchamber), so COPY'd root-owned sources can be edited in place here.
+# worktree-creation.ts re-exports a function whose inferred type uses
+# RESOLVED_WORKTREE_START_COMMIT from service-contracts.ts, but imports that
+# symbol with `import type`; with declaration:true tsc cannot name it in the
+# emitted .d.ts and `bun run build:web` dies, so v2.10.0/v2.10.1 never produced
+# images. Both the explicit `unique symbol` type and a *value* import are
+# needed (the annotation alone was tried first and still failed, release run
+# 49461879960). Remove this block once upstream fixes its imports.
+# This stage runs as root (unlike the runtime stage's USER openchamber), so
+# COPY'd root-owned sources can be edited in place here.
 RUN set -eu; \
     contracts='packages/web/server/lib/git/service-contracts.ts'; \
-    test -f "${contracts}" || { echo 'service-contracts.ts not found in upstream checkout' >&2; exit 1; }; \
+    creation='packages/web/server/lib/git/worktree-creation.ts'; \
+    test -f "${contracts}" && test -f "${creation}" \
+      || { echo 'upstream git TS sources not found' >&2; exit 1; }; \
     sed -i "s#^export const RESOLVED_WORKTREE_START_COMMIT = Symbol('resolvedWorktreeStartCommit');#export const RESOLVED_WORKTREE_START_COMMIT: unique symbol = Symbol('resolvedWorktreeStartCommit');#" "${contracts}"; \
     if grep -q 'RESOLVED_WORKTREE_START_COMMIT' "${contracts}"; then \
       grep -q "^export const RESOLVED_WORKTREE_START_COMMIT: unique symbol = Symbol('resolvedWorktreeStartCommit');" "${contracts}" \
-        || { echo 'TS4023 workaround: patch did not land' >&2; exit 1; }; \
+        || { echo 'TS4023 workaround: symbol annotation did not land' >&2; exit 1; }; \
     fi; \
-    echo 'TS4023 workaround applied: RESOLVED_WORKTREE_START_COMMIT typed as unique symbol'
+    if ! grep -q "^import { RESOLVED_WORKTREE_START_COMMIT } from './service-contracts.js';" "${creation}"; then \
+      sed -i "s#^import type { PlannedRemote, WorktreeCreateInput, WorktreeServerOptions } from './service-contracts.js';#import { RESOLVED_WORKTREE_START_COMMIT } from './service-contracts.js';\nimport type { PlannedRemote, WorktreeCreateInput, WorktreeServerOptions } from './service-contracts.js';#" "${creation}"; \
+    fi; \
+    grep -q "^import { RESOLVED_WORKTREE_START_COMMIT } from './service-contracts.js';" "${creation}" \
+      || { echo 'TS4023 workaround: value import did not land' >&2; exit 1; }; \
+    echo 'TS4023 workaround applied: symbol typed + value import for declaration emit'
 RUN bun run build:web \
     && bun run --cwd packages/sdk build
 
