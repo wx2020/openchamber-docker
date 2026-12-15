@@ -68,7 +68,10 @@ RUN set -eu; \
     grep -q "^import { RESOLVED_WORKTREE_START_COMMIT } from './service-contracts.js';" "${creation}" \
       || { echo 'TS4023 workaround: value import did not land' >&2; exit 1; }; \
     echo 'TS4023 workaround applied: symbol typed + value import for declaration emit'
-RUN bun run build:web \
+RUN if [ -f packages/account-core/package.json ]; then \
+      bun run --cwd packages/account-core build; \
+    fi \
+    && bun run build:web \
     && bun run --cwd packages/sdk build
 
 # ============================================
@@ -424,6 +427,12 @@ COPY --from=builder /app/packages/web/dist ./packages/web/dist
 COPY --from=builder /app/packages/web/public ./packages/web/public
 COPY --from=builder /app/packages/sdk/package.json ./packages/sdk/package.json
 COPY --from=builder /app/packages/sdk/dist ./packages/sdk/dist
+# v2.10.0 added @openchamber/account-core as a workspace package. Bun resolves
+# it through packages/web/node_modules/@openchamber/account-core -> ../../account-core,
+# so the runtime image must carry its built dist as well (release run
+# 49462453754 died at real-startup smoke with "Cannot find module").
+COPY --from=builder /app/packages/account-core/package.json ./packages/account-core/package.json
+COPY --from=builder /app/packages/account-core/dist ./packages/account-core/dist
 
 # Patch the upstream entrypoint only after every artifact is in place: resolve
 # the real CLI path from the built tree and fail loudly if the patch did not
