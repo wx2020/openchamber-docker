@@ -42,6 +42,23 @@ RUN bun install --frozen-lockfile --ignore-scripts
 FROM deps AS builder
 WORKDIR /app
 COPY --from=source /src/ .
+# Temporary workaround for an upstream v2.10.0+ declaration-emit bug (TS4023):
+# service-contracts.ts exports RESOLVED_WORKTREE_START_COMMIT as an untyped
+# Symbol, and worktree-creation.ts re-exports a function whose inferred type
+# uses it; with declaration:true tsc cannot name the symbol in the .d.ts and
+# `bun run build:web` dies, which is why v2.10.0/v2.10.1 never produced images.
+# `unique symbol` is the standard upstream fix; remove this block once upstream
+# ships it. This stage runs as root (unlike the runtime stage's USER
+# openchamber), so COPY'd root-owned sources can be edited in place here.
+RUN set -eu; \
+    contracts='packages/web/server/lib/git/service-contracts.ts'; \
+    test -f "${contracts}" || { echo 'service-contracts.ts not found in upstream checkout' >&2; exit 1; }; \
+    sed -i "s#^export const RESOLVED_WORKTREE_START_COMMIT = Symbol('resolvedWorktreeStartCommit');#export const RESOLVED_WORKTREE_START_COMMIT: unique symbol = Symbol('resolvedWorktreeStartCommit');#" "${contracts}"; \
+    if grep -q 'RESOLVED_WORKTREE_START_COMMIT' "${contracts}"; then \
+      grep -q "^export const RESOLVED_WORKTREE_START_COMMIT: unique symbol = Symbol('resolvedWorktreeStartCommit');" "${contracts}" \
+        || { echo 'TS4023 workaround: patch did not land' >&2; exit 1; }; \
+    fi; \
+    echo 'TS4023 workaround applied: RESOLVED_WORKTREE_START_COMMIT typed as unique symbol'
 RUN bun run build:web \
     && bun run --cwd packages/sdk build
 
