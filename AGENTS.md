@@ -59,6 +59,17 @@ data/ workspaces/          # 运行时宿主机挂载点（不入 Git）
 
 ## Release Pipeline Incidents
 
+### 2026-12-14 上游 v2.10.0/2.10.1 发布失败：TS4023 + 新 workspace 包缺失（已修复并重发 v2.10.1）
+
+- **现象**：sync-upstream 正常把 VERSION 同步到 2.10.1（`a847d17`，12-14），但 release run `49411241225`（v2.10.1）与 `48884441965`（v2.10.0）都在 builder 阶段失败；最新 Release/GHCR 停在 **v2.9.1**。VERSION 已达标却没产物 ⇒ 旧看门狗只比 VERSION，发现不了。
+- **根因一（构建）**：上游 v2.10.0 起 `worktree-creation.ts` 用 `import type` 引入 `RESOLVED_WORKTREE_START_COMMIT`，其导出函数推断类型在 `declaration:true` 下无法命名该 symbol → **TS4023**（`worktree-creation.ts(114,14)`）。只给 symbol 加 `: unique symbol` **不够**（run `49461879960` 仍挂）：必须同时在 `worktree-creation.ts` 加**值导入**（已用上游 v2.10.1 + TypeScript 7.0.2 真实 `tsc` 验证）。与工具链漂移无关。
+- **根因二（启动）**：上游 v2.10.0 新增 workspace 包 `@openchamber/account-core`，本仓 runtime 只拷 `packages/web/node_modules`（其中 symlink 指向 `../../account-core`）却没拷包本身 → 第二次重发 run `49462453754` 的 `Smoke test real startup` 报 `Cannot find module '@openchamber/account-core'`。上游自身跑编译产物 `packages/web/build`，本仓跑 server 源码，故必须补拷。
+- **修复（已完成）**：Dockerfile builder 阶段就地 sed 补 symbol 类型 + 值导入，并在 builder 构建、runtime 拷贝 `packages/account-core/{package.json,dist}`，grep 校验失败即 fail build；上游修好后这几处可删。提交 `b46cb76` / `13db03e` / `52d0565` 已推 official-stable。第三次重发 run **`49466725961` 全绿**（约 11 分钟）：v2.10.1 Release 已发布（2026-12-15T05:05:41Z）、GHCR `2.10.1` manifest 200、真实启动 `/health` 返回 `openchamberVersion:2.10.1` / `isOpenCodeReady:true`，tag `v2.10.1` = `52d0565`。
+- **关键盲区（已补）**：sync 的最后一步 `gh workflow run release.yml` 派发成功即绿 ⇒ **sync 绿 ≠ release 绿**。原看门狗 `9a02684b-4e36-4526-9ef2-ed42493c2232` 已不存在（全项目 schedule.list 查无、schedule.update 报 not found），重建为 **`038ef556-1b51-414a-a658-ae626601fbf5`**（cron `0 */6 * * *` Asia/Shanghai 保持；模型 `bigmodel-fly97/glm-5.3-flash` 已下线，换 `zhipuai-coding-plan/glm-5.3-flash`）：即使 VERSION 达标也必须核对 `gh release view v<VERSION>` 与 GHCR tag（本机 gh token 无 `read:packages`，改用匿名 token + ghcr.io manifest 端点），并检查最近 release run 结论、失败时下载日志定位。
+- 四个历史停摆原因（permissions 键 / frozen-lockfile / 两分支 workflow 不一致 / entrypoint 路径）经 actionlint 与日志逐项核实**均未复发**。
+
+
+
 ### 2026-12-02 2.8.1/2.8.2 镜像 entrypoint 路径写错，容器一启动就秒退（已修复并重发 v2.8.2）
 
 - **现象**：用 `ghcr.io/wx2020/openchamber-docker:2.8.1` + 现有数据卷副本起调试容器，19 秒后 `Exited (1)`，日志仅 `error: Module not found "packages/web/build/bin/cli.js"`。与数据卷无关。
@@ -83,9 +94,10 @@ data/ workspaces/          # 运行时宿主机挂载点（不入 Git）
 
 ## 同步看门狗（本机 OpenChamber 定时任务）
 
-- 任务名 `openchamber-docker 同步看门狗`（id `9a02684b-4e36-4526-9ef2-ed42493c2232`），cron `0 */6 * * *`（Asia/Shanghai），模型 `bigmodel-fly97/glm-5.3-flash`，工作目录即本仓库。
+- 任务名 `openchamber-docker 同步看门狗`（**2026-12-15 重建后 id `038ef556-1b51-414a-a658-ae626601fbf5`**；旧 id `9a02684b-4e36-4526-9ef2-ed42493c2232` 已不存在），cron `0 */6 * * *`（Asia/Shanghai），模型 `zhipuai-coding-plan/glm-5.3-flash`（旧 `bigmodel-fly97/glm-5.3-flash` 已下线），工作目录即本仓库。
 - 作用：对比上游 latest 与 `official-stable` 的 VERSION；落后时先 `actionlint` 体检 workflow 文件与两分支一致性，再 `gh workflow run sync-upstream.yml --ref main` 自愈，并报告 run 结果（失败则附日志关键词）。
-- 存在的理由：GitHub 的 schedule 静默失效时，仓库内部一切看起来都正常（历史 run 全是 success），只有**外部观察者**能发现。
+- **VERSION 达标也必须核对产物**：`gh release view v<VERSION>` 与 GHCR tag（本机 gh token 无 `read:packages`，用匿名 token + `https://ghcr.io/v2/wx2020/openchamber-docker/manifests/<version>` 判 200/404）；再看最近 release run 的 createdAt/conclusion，failure 则下载日志定位。VERSION 相同但无 Release/镜像 ⇒ 明确报「已同步但产物缺失」，不可跳过（2026-12-14 事故形态）。
+- 存在的理由：GitHub 的 schedule 静默失效时，仓库内部一切看起来都正常（历史 run 全是 success），只有**外部观察者**能发现；同理 sync 绿 ≠ release 绿。
 
 ## 运维事实（本容器）
 
