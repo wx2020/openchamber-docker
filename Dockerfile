@@ -330,6 +330,8 @@ ENV DOTNET_CLI_TELEMETRY_OPTOUT=1
 ENV DOTNET_NOLOGO=1
 ENV NPM_CONFIG_PREFIX=/home/openchamber/.npm-global
 ENV PATH="${NPM_CONFIG_PREFIX}/bin:/usr/local/bin:/opt/jadx/bin:/opt/flutter/bin:${DOTNET_ROOT}:${JAVA_HOME}/bin:/opt/gradle/bin:/opt/android-sdk/cmdline-tools/latest/bin:/opt/android-sdk/platform-tools:/usr/local/go/bin:/home/openchamber/.cargo/bin:${PATH}"
+# Optional host-provided CLI directory (bind-mount host tools to /opt/extra-tools).
+ENV PATH="/opt/extra-tools/bin:${PATH}"
 ENV GOPATH=/home/openchamber/go
 ENV RUSTUP_HOME=/home/openchamber/.rustup
 ENV ANDROID_HOME=/opt/android-sdk
