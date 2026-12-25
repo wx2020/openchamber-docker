@@ -12,6 +12,10 @@ services:
       - ./data/opencode/share:/home/openchamber/.local/share/opencode
       - ./data/opencode/state:/home/openchamber/.local/state/opencode
       - ./data/opencode/config:/home/openchamber/.config/opencode
+      # CLI profiles / login state listed in scripts/persist.map (e.g. ~/.tccli,
+      # ~/.upx.cfg, ~/.config/gh, ~/.config/tea, /root/.hcloud) are symlinked
+      # into this volume by the entrypoint so container rebuilds keep them.
+      - ./data/persist:/home/openchamber/.config/persist
       - ./data/ssh:/home/openchamber/.ssh
       - ./data/aws:/home/openchamber/.config/aws
       # Flutter/Gradle dependency caches are app-specific and large (~1.2 GB

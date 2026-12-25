@@ -321,6 +321,15 @@ COPY --from=runtimes /opt/gradle /opt/gradle
 COPY --chown=1000:1000 --from=flutter /opt/flutter /opt/flutter
 COPY --chown=1000:1000 --from=flutter /opt/piliplus-patches /opt/piliplus-patches
 COPY --chmod=755 tool/apply-piliplus-patches.sh /usr/local/bin/piliplus-patches
+# Container helpers that keep state and ad-hoc tooling alive across rebuilds:
+# persist.map links CLI profiles/login caches into the mounted persist volume,
+# openchamber-provision replays provision.d/*.sh, openchamber-doctor self-checks
+# the bundle. They are read-only tools (root-owned), never state or secrets.
+COPY --chmod=755 scripts/openchamber-bootstrap.sh /usr/local/bin/openchamber-bootstrap
+COPY --chmod=755 scripts/openchamber-provision.sh /usr/local/bin/openchamber-provision
+COPY --chmod=755 scripts/openchamber-doctor.sh /usr/local/bin/openchamber-doctor
+COPY scripts/persist.map /usr/local/share/openchamber/persist.map
+COPY scripts/provision/ /usr/local/share/openchamber/provision.d/
 # .NET SDK is self-contained under /usr/share/dotnet
 COPY --from=dotnet /usr/share/dotnet /usr/share/dotnet
 
@@ -443,7 +452,14 @@ RUN set -eu; \
     cli_rel="$(cd /home/openchamber && find packages/web -path '*/node_modules' -prune -o -path '*/bin/cli.js' -print -quit)"; \
     test -n "${cli_rel}" || { echo 'No packages/web/**/bin/cli.js found in image' >&2; exit 1; }; \
     sed -i "s#packages/web/[A-Za-z0-9_/]*bin/cli.js#${cli_rel}#g" /home/openchamber/openchamber-entrypoint.sh; \
-    grep -q "bun ${cli_rel}" /home/openchamber/openchamber-entrypoint.sh || { echo 'Entrypoint CLI path patch failed' >&2; exit 1; }
+    grep -q "bun ${cli_rel}" /home/openchamber/openchamber-entrypoint.sh || { echo 'Entrypoint CLI path patch failed' >&2; exit 1; }; \
+    grep -q '^echo "\[entrypoint\] starting\.\.\."$' /home/openchamber/openchamber-entrypoint.sh \
+      || { echo 'Entrypoint bootstrap hook: start marker not found' >&2; exit 1; }; \
+    hook='if [ -x /usr/local/bin/openchamber-bootstrap ]; then /usr/local/bin/openchamber-bootstrap || echo "[entrypoint] warning: bootstrap failed, continuing" >\&2; fi'; \
+    sed -i "/^echo \"\\[entrypoint\\] starting\\.\\.\\.\"\$/i ${hook}" /home/openchamber/openchamber-entrypoint.sh; \
+    grep -q '/usr/local/bin/openchamber-bootstrap' /home/openchamber/openchamber-entrypoint.sh \
+      || { echo 'Entrypoint bootstrap hook patch failed' >&2; exit 1; }; \
+    sh -n /home/openchamber/openchamber-entrypoint.sh
 
 EXPOSE 3000
 ENTRYPOINT ["sh", "/home/openchamber/openchamber-entrypoint.sh"]

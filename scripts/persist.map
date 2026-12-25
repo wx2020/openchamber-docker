@@ -1,0 +1,39 @@
+# OpenChamber persistent-state map
+#
+# Mounted at /usr/local/share/openchamber/persist.map (image build) and read by
+# /usr/local/bin/openchamber-bootstrap on every container start.
+#
+# Format: <container path><TAB><path relative to persist dir><TAB><dir|file>
+#   - Lines are tab-separated; one entry per line.
+#   - Blank lines and lines starting with '#' are ignored.
+#   - kind defaults to "dir" when omitted. For "file" only the parent persist
+#     directory is created; the target file is left absent until the tool
+#     first writes, so the symlink may dangle and reads behave as "no config".
+#   - Relative names must stay inside the persist dir (no leading '/', no '..').
+#
+# Semantics (idempotent, never blocks startup):
+#   * symlink already pointing at the persist target -> confirmed as-is;
+#   * real path exists and persist target is missing -> copied into persist,
+#     original replaced by a symlink (first-run migration);
+#   * real path is a mount point (dedicated compose volume) -> left untouched;
+#   * both real path and persist target exist -> left untouched with a warning;
+#   * path missing -> persist target of the requested kind is created if needed
+#     and the path is symlinked to it, so runtime writes land in the volume
+#     immediately (even before the tool has run for the first time).
+#
+# The persist dir defaults to /home/openchamber/.config/persist (compose mounts
+# ./data/persist there). Entries already covered by dedicated compose volumes
+# (e.g. ~/.config/aws) must NOT be listed here.
+#
+# Add a line to persist a new CLI's state directory/profile across container
+# rebuilds. Keep it one entry per line and keep the relative name stable.
+/home/openchamber/.tccli	home/tccli	dir
+/home/openchamber/.upx.cfg	home/upx.cfg	file
+/home/openchamber/.config/gh	home/config-gh	dir
+/home/openchamber/.config/tea	home/config-tea	dir
+/home/openchamber/.config/provision.d	home/config-provision.d	dir
+# hcloud resolves its state dir from the passwd home directory: the runtime user
+# here is root (HOME=/home/openchamber), so it writes /root/.hcloud. The
+# /home/openchamber/.hcloud entry covers images/runs started as uid 1000.
+/root/.hcloud	hcloud-root	dir
+/home/openchamber/.hcloud	home/hcloud-dir	dir

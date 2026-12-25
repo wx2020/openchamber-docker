@@ -121,18 +121,41 @@ Compose 会把以下目录挂载到容器。不要把这些目录加入 Git：
 | data/opencode/share | /home/openchamber/.local/share/opencode | OpenCode 持久化数据 |
 | data/opencode/state | /home/openchamber/.local/state/opencode | OpenCode 运行状态 |
 | data/opencode/config | /home/openchamber/.config/opencode | OpenCode 配置和 provider 设置 |
+| data/persist | /home/openchamber/.config/persist | 重建后仍需保留的 CLI 配置/登录状态（由 persist.map 软链到 ~/.tccli、~/.upx.cfg、~/.config/gh、~/.config/tea、~/.config/provision.d、/root/.hcloud 等） |
 | data/ssh | /home/openchamber/.ssh | SSH 密钥和 known_hosts |
-| data/hcloud（可选，默认不挂载） | /home/openchamber/.hcloud | hcloud 的 profile 和隐私声明确认状态 |
 | workspaces | /home/openchamber/workspaces | 供 OpenChamber 使用的项目目录 |
 
 镜像中的进程使用 UID/GID 1000:1000。Linux 主机如果遇到写入权限错误，可以先执行：
 
 ~~~bash
-mkdir -p data/openchamber data/opencode/{share,state,config} data/ssh workspaces
+mkdir -p data/openchamber data/opencode/{share,state,config} data/ssh data/persist workspaces
 sudo chown -R 1000:1000 data workspaces
 ~~~
 
 只把确实需要使用的项目放入 workspaces。挂载 SSH 目录前请确认宿主机上的密钥权限符合 SSH 要求，并注意容器内的 OpenChamber 将可以使用这些凭据。
+
+`data/persist` 由容器启动时的 `/usr/local/bin/openchamber-bootstrap` 读取镜像内的 `/usr/local/share/openchamber/persist.map` 并建立软链：首次启动把容器里已有的真实目录/文件复制进持久卷再替换为软链，不存在的路径会预建指向持久卷的软链（文件类保持悬空直到首次写入）。它同时兼容由独立 compose 卷直接挂载的路径（检测为挂载点时原样跳过）。
+
+### 持久状态、临时安装与自检
+
+镜像内置三个维护命令：
+
+~~~bash
+# 查看持久状态软链、工具链与凭据路径的自检结果（缺失命令/未挂载 persist 返回非零）
+openchamber-doctor
+
+# 手动（重新）执行 provision.d 脚本；--check 只报告待执行/已是最新，--force 忽略标记全部重跑
+openchamber-provision --check
+openchamber-provision
+
+# 仅重建启动时的软链/迁移逻辑（容器 entrypoint 每个容器启动时会自动调用一次）
+openchamber-bootstrap
+~~~
+
+- **持久状态清单**：`/usr/local/share/openchamber/persist.map`（镜像构建时来自仓库 `scripts/persist.map`），每行 `容器内路径<TAB>persist下相对名<TAB>dir|file`。如需让新的 CLI 状态跨重建保留，可在自建镜像里追加一行，或直接使用下面的 provision.d 在启动脚本中创建软链。
+- **临时安装与登录态**：把探索性安装步骤写成幂等 `*.sh` 放到持久目录 `/home/openchamber/.config/provision.d/`（实际落 `data/persist/home/config-provision.d/`）。镜像内置目录 `/usr/local/share/openchamber/provision.d/` 也会按文件名顺序执行；手动执行与容器启动时都会运行，成功一次后按脚本内容 SHA-256 记录到 `data/persist/.provision-state/`，内容不变跳过、修改后自动重跑，失败不写标记并在下次重试（默认单脚本超时 300 秒，失败不会阻塞主服务启动）。示例见 `/usr/local/share/openchamber/provision.d/10-example.sh.example` 与 `00-README.md`。
+- **凭据不要写进脚本或 provision 目录**：AK/SK、token、密码只从 compose `.env` / 环境变量 / secret 注入读取；`openchamber-doctor` 对凭据只检查文件是否存在，绝不读取或打印内容。
+- 长期随镜像分发的工具应写进 `Dockerfile` 并登记在 `/home/openchamber/.toolchain-versions`（CI 烟测会回读），不要只依赖 provision.d；可定期用 `docker diff <容器>` 审计容器层里的手工改动并沉淀回镜像或 provision 脚本。
 
 ## 可选配置
 
@@ -179,17 +202,9 @@ hcloud DNS ListPublicZones --cli-region=cn-north-4 \
 
 注意事项：
 
-- 首次运行会有隐私声明确认（交互 y/N）；脚本里可写 `echo y | hcloud ...`。该确认状态记录在 `~/.hcloud/config.json`。
-- AK/SK 在 `~/.hcloud` 中是加密存储的，但 `~/.hcloud` **不在持久化卷里**，容器重建后 profile 会丢失。需要保留请用 override 追加卷：
-
-  ~~~yaml
-  services:
-    openchamber:
-      volumes:
-        - ./data/hcloud:/home/openchamber/.hcloud
-  ~~~
-
-- 不持久化时，推荐把 AK/SK 放 600 权限文件（例如已挂载的 `data/ssh`）并用免落盘方式调用，重建后无需恢复 profile。
+- 首次运行会有隐私声明确认（交互 y/N）；脚本里可写 `echo y | hcloud ...`。该确认状态与 profile 记录在 `~/.hcloud`（按 passwd home 解析：容器运行时以 root 启动时是 `/root/.hcloud`，以 UID 1000 启动时是 `/home/openchamber/.hcloud`）。
+- 两个路径都在 `persist.map` 中，默认 Compose 的 `data/persist` 卷会自动把它们软链进持久卷，**不需要再额外挂载**。如果需要手工迁移旧数据，直接照常运行 `hcloud configure init` 即可，重建镜像后 profile 与隐私声明确认状态仍在；`openchamber-doctor` 会检查 profile 是否存在（不读取内容）。
+- AK/SK 存放在 `~/.hcloud` 的加密配置中，注意 `data/persist` 目录权限（`chown 1000:1000` 且避免公开可读）。
 - 子用户需挂载 DNS 权限（`DNS ReadOnlyAccess` / `DNS FullAccess`），否则 API 返回 403。
 
 ### 启用 oh-my-opencode

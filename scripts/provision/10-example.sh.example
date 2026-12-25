@@ -1,0 +1,27 @@
+#!/bin/sh
+# Example provision script (inactive while named *.example).
+# Copy to <persist>/provision.d/10-example.sh — i.e. visible at
+# /home/openchamber/.config/provision.d/10-example.sh — then run
+# `openchamber-provision` (or restart the container) to apply.
+#
+# Rules:
+#   * idempotent: safe to run again after every rebuild;
+#   * no secrets in this file: read credentials from environment variables
+#     injected by compose/.env/secrets, never echo them;
+#   * failures are logged by openchamber-provision and retried next start.
+set -eu
+
+# Example 1: reinstall a small CLI into the persistent npm prefix.
+#   npm install -g --allow-scripts=<pkg> @scope/some-cli@latest
+#
+# Example 2: fetch a pinned helper binary into the persistent local bin dir
+#   (use a temp dir inside /tmp, verify a checksum, then mv into place):
+#   mkdir -p "$HOME/.local/bin"
+#   ...
+#
+# Example 3: prepare a persistent tool config directory that is not in
+#   persist.map (prefer adding it to persist.map instead so it is a symlink).
+
+mkdir -p "$HOME/.config/provision-example"
+printf 'example provision ran\n' > "$HOME/.config/provision-example/.ran"
+echo "[provision example] ready"
